@@ -1,0 +1,73 @@
+apiVersion: gap/v1
+kind: Agent
+
+metadata:
+  name: glean-agent
+  displayName: Enterprise Knowledge Assistant
+  version: 0.1.0
+  description: >
+    A GAP-compliant enterprise search agent that answers questions by
+    retrieving permission-scoped documents and generating citation-grounded
+    answers, in the spirit of enterprise search products like Glean.
+  authors:
+    - name: Ankit
+      email: ankitw2021@email.iimcal.ac.in
+  license: MIT
+  tags: [enterprise-search, rag, retrieval, citations, permissions]
+
+soul: ./SOUL.md
+rules: ./RULES.md
+duties: ./DUTIES.md
+
+model:
+  provider: anthropic
+  name: claude-sonnet-4-5
+  temperature: 0.2
+  maxTokens: 2048
+
+skills:
+  - id: retrieve-from-drive
+    path: ./skills/retrieve-from-drive/SKILL.md
+    description: Permission-aware retrieval of documents from Google Drive.
+  - id: format-citations
+    path: ./skills/format-citations/SKILL.md
+    description: Formats and validates citations attached to generated answers.
+
+tools:
+  - id: google-drive-search
+    schema: ./tools/google-drive-search.yaml
+    description: Searches Google Drive for documents matching a query, scoped to caller permissions.
+
+knowledge:
+  - ./knowledge/enterprise-search.md
+
+duties:
+  roles:
+    - id: retriever
+      responsibilities:
+        - Search connected sources (Google Drive) for documents relevant to the query.
+        - Verify and attach permission metadata to every retrieved chunk.
+        - Rank and filter chunks before handing off to the answerer.
+      mustNot:
+        - Generate natural-language answers.
+        - Return chunks the requesting user is not permitted to see.
+    - id: answerer
+      responsibilities:
+        - Generate an answer strictly grounded in chunks provided by the retriever.
+        - Attach a citation to every factual claim.
+        - Decline to answer when no permitted evidence is available.
+      mustNot:
+        - Fetch or search for new sources.
+        - Include unsourced or unpermitted claims in the answer.
+
+compliance:
+  segregationOfDuties: true
+  citationRequired: true
+  permissionEnforcement: true
+  auditLog: false
+
+runtime:
+  entrypoint: ./src/index.ts
+  deployment: vercel
+  env:
+    - ANTHROPIC_API_KEY

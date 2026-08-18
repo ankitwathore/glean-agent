@@ -1,0 +1,83 @@
+name: google-drive-search
+version: 0.1.0
+description: >
+  Searches Google Drive for documents matching a query, scoped to the
+  requesting user's permissions. Used exclusively by the retriever role
+  via the retrieve-from-drive skill.
+
+# Current implementation note (this submission):
+# src/retriever.ts implements this contract against a MOCK data source with
+# the same input/output shape described below, since no Google OAuth
+# credentials are configured. Wiring a real Drive API client (googleapis
+# `drive.files.list` + `drive.files.get` under the hood) requires no change
+# to this schema or to any consumer of the retriever.
+
+input:
+  type: object
+  required: [query, userId]
+  properties:
+    query:
+      type: string
+      description: Natural-language or keyword search query.
+    userId:
+      type: string
+      description: >
+        Identity of the requesting user, used to resolve group memberships
+        and filter results to documents they are permitted to see.
+    filters:
+      type: object
+      description: Optional narrowing filters.
+      properties:
+        mimeType:
+          type: string
+          description: e.g. "application/vnd.google-apps.document"
+        modifiedAfter:
+          type: string
+          format: date-time
+        folderId:
+          type: string
+    maxResults:
+      type: integer
+      default: 10
+      minimum: 1
+      maximum: 50
+
+output:
+  type: array
+  description: >
+    Documents matching the query for which the requesting user has at least
+    viewer access. Documents the user cannot access are never included in
+    this array, not returned-and-marked-restricted.
+  items:
+    type: object
+    required: [id, title, url, snippet, content, permissionLevel]
+    properties:
+      id:
+        type: string
+        description: Drive file ID (or mock chunk ID in this submission).
+      title:
+        type: string
+      url:
+        type: string
+        format: uri
+      snippet:
+        type: string
+        description: Short excerpt matching the query.
+      content:
+        type: string
+        description: Full (or chunked) text content used for grounding.
+      permissionLevel:
+        type: string
+        enum: [owner, editor, viewer, none]
+        description: >
+          The requesting user's access level to this document. "none" is
+          used only internally to represent a filtered-out candidate and
+          must never appear in results returned to the retriever's caller.
+
+errors:
+  - code: AUTH_REQUIRED
+    description: No valid Drive credentials for this user (real API only).
+  - code: RATE_LIMITED
+    description: Drive API quota exceeded; retry with backoff.
+  - code: INVALID_QUERY
+    description: Query string failed validation.
