@@ -226,9 +226,24 @@ export default function Home() {
       <main>
         <header>
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              ◆
-            </span>
+            <svg
+              className="brand-mark"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              role="img"
+              aria-label="glean"
+            >
+              <defs>
+                <linearGradient id="brandGradient" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stopColor="var(--accent)" />
+                  <stop offset="1" stopColor="var(--accent-2)" />
+                </linearGradient>
+              </defs>
+              <rect width="28" height="28" rx="8" fill="url(#brandGradient)" />
+              <circle cx="12" cy="12" r="5" fill="none" stroke="white" strokeWidth="2" />
+              <line x1="16" y1="16" x2="20" y2="20" stroke="white" strokeWidth="2" strokeLinecap="round" />
+            </svg>
             <span className="brand-name">glean</span>
           </div>
           {turns.length > 0 && (
@@ -332,33 +347,33 @@ export default function Home() {
 
         .brand {
           display: flex;
-          align-items: baseline;
-          gap: 8px;
+          align-items: center;
+          gap: 10px;
         }
 
         .brand-mark {
-          color: var(--accent);
-          font-size: 0.9rem;
+          flex-shrink: 0;
         }
 
         .brand-name {
           font-family: var(--font-display);
-          font-weight: 600;
+          font-weight: 800;
           font-size: 1.4rem;
-          letter-spacing: -0.01em;
+          letter-spacing: -0.02em;
         }
 
         .reset-btn {
           appearance: none;
-          background: transparent;
+          background: var(--surface);
           border: 1px solid var(--line-strong);
           border-radius: 999px;
           color: var(--ink-soft);
           font-size: 0.78rem;
-          font-weight: 500;
+          font-weight: 600;
           padding: 6px 14px;
           cursor: pointer;
-          transition: border-color 0.15s ease, color 0.15s ease;
+          box-shadow: var(--shadow-sm);
+          transition: border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
         }
 
         .reset-btn:hover {
@@ -382,6 +397,8 @@ export default function Home() {
 
         .turn-user {
           padding-bottom: 10px;
+          padding-left: 14px;
+          border-left: 3px solid var(--accent);
         }
 
         .turn-label {
@@ -397,8 +414,9 @@ export default function Home() {
         .turn-question {
           margin: 0;
           font-family: var(--font-display);
-          font-size: 1.15rem;
-          font-weight: 500;
+          font-size: 1.1rem;
+          font-weight: 700;
+          letter-spacing: -0.01em;
           color: var(--ink);
         }
 
@@ -429,14 +447,17 @@ export default function Home() {
           border-radius: 999px;
           padding: 8px 14px;
           font-size: 0.85rem;
+          font-weight: 500;
           color: var(--ink-soft);
           cursor: pointer;
-          transition: border-color 0.15s ease, color 0.15s ease;
+          box-shadow: var(--shadow-sm);
+          transition: border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
         }
 
         .examples-list button:hover {
           border-color: var(--accent);
           color: var(--ink);
+          box-shadow: var(--shadow-md);
         }
 
         .skeleton {
@@ -496,8 +517,8 @@ export default function Home() {
           border: 1px solid var(--refuse);
           background: transparent;
           color: var(--refuse);
-          border-radius: 6px;
-          padding: 6px 12px;
+          border-radius: 999px;
+          padding: 6px 14px;
           font-size: 0.82rem;
           font-weight: 600;
           cursor: pointer;
@@ -515,11 +536,12 @@ export default function Home() {
           border: 1px solid var(--refuse);
           border-radius: var(--radius);
           padding: 18px 20px;
+          box-shadow: var(--shadow-sm);
         }
 
         .clarify {
-          background: var(--accent-soft);
-          border-color: var(--accent);
+          background: var(--attention-soft);
+          border-color: var(--attention);
         }
 
         .refusal-badge,
@@ -531,14 +553,14 @@ export default function Home() {
           text-transform: uppercase;
           color: var(--refuse);
           border: 1px solid var(--refuse);
-          border-radius: 4px;
-          padding: 3px 8px;
+          border-radius: 999px;
+          padding: 3px 10px;
           margin-bottom: 10px;
         }
 
         .clarify-badge {
-          color: var(--accent-ink);
-          border-color: var(--accent);
+          color: var(--attention);
+          border-color: var(--attention);
         }
 
         .refusal p,
@@ -552,11 +574,12 @@ export default function Home() {
           display: inline-block;
           font-family: var(--font-mono);
           font-size: 0.7rem;
+          font-weight: 600;
           letter-spacing: 0.05em;
           color: var(--verified);
           background: var(--verified-soft);
-          border-radius: 4px;
-          padding: 3px 8px;
+          border-radius: 999px;
+          padding: 3px 10px;
         }
 
         .answer-text {
@@ -575,15 +598,15 @@ export default function Home() {
           width: 18px;
           height: 18px;
           font-family: var(--font-mono);
-          font-size: 0.68rem;
-          font-weight: 600;
+          font-size: 0.66rem;
+          font-weight: 700;
           color: var(--accent-ink);
           background: var(--accent-soft);
-          border-radius: 4px;
+          border-radius: 999px;
           margin: 0 2px;
           transform: translateY(-4px);
           cursor: pointer;
-          transition: background 0.15s ease;
+          transition: background 0.15s ease, transform 0.15s ease;
         }
 
         .cite-marker:not(.orphan):hover {
@@ -623,7 +646,12 @@ export default function Home() {
           border: 1px solid var(--line);
           border-radius: var(--radius);
           padding: 14px 16px;
-          transition: background 0.4s ease, border-color 0.4s ease;
+          box-shadow: var(--shadow-sm);
+          transition: background 0.4s ease, border-color 0.4s ease, box-shadow 0.15s ease;
+        }
+
+        .source-card:hover {
+          box-shadow: var(--shadow-md);
         }
 
         .source-card.flash {
@@ -641,10 +669,10 @@ export default function Home() {
         .source-num {
           font-family: var(--font-mono);
           font-size: 0.72rem;
-          font-weight: 600;
+          font-weight: 700;
           color: var(--accent-ink);
           background: var(--accent-soft);
-          border-radius: 4px;
+          border-radius: 999px;
           width: 18px;
           height: 18px;
           display: inline-flex;
@@ -670,9 +698,10 @@ export default function Home() {
           color: var(--verified);
           font-family: var(--font-mono);
           font-size: 0.65rem;
+          font-weight: 500;
           letter-spacing: 0.03em;
-          border-radius: 4px;
-          padding: 2px 7px;
+          border-radius: 999px;
+          padding: 2px 9px;
           margin-left: auto;
         }
 
@@ -711,10 +740,13 @@ export default function Home() {
           padding: 14px 16px;
           font-size: 1rem;
           color: var(--ink);
+          box-shadow: var(--shadow-sm);
+          transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
 
         .composer input:focus {
           border-color: var(--accent);
+          box-shadow: var(--shadow-focus);
         }
 
         .composer input::placeholder {
@@ -725,22 +757,25 @@ export default function Home() {
           appearance: none;
           border: none;
           border-radius: var(--radius);
-          background: var(--ink);
-          color: var(--bg);
-          font-weight: 600;
+          background: linear-gradient(135deg, var(--accent), var(--accent-2));
+          color: #ffffff;
+          font-weight: 700;
           font-size: 0.95rem;
-          padding: 0 22px;
+          padding: 0 24px;
           cursor: pointer;
-          transition: opacity 0.15s ease;
+          box-shadow: var(--shadow-md);
+          transition: opacity 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
         }
 
         .composer button:disabled {
-          opacity: 0.45;
+          opacity: 0.4;
+          box-shadow: none;
           cursor: default;
         }
 
         .composer button:not(:disabled):hover {
-          opacity: 0.85;
+          transform: translateY(-1px);
+          box-shadow: 0 6px 16px rgba(109, 74, 255, 0.28);
         }
 
         .sr-only {
