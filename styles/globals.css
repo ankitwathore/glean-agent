@@ -1,0 +1,83 @@
+:root {
+  color-scheme: light dark;
+
+  --bg: #e9ece3;
+  --surface: #f5f7f0;
+  --surface-raised: #fdfefa;
+  --ink: #1e2320;
+  --ink-soft: #4b5147;
+  --ink-faint: #7c8272;
+  --line: #c7ccbc;
+  --line-strong: #a8af9b;
+
+  --accent: #a9691f;
+  --accent-ink: #7a4e17;
+  --accent-soft: #e9d3b2;
+
+  --verified: #29705f;
+  --verified-soft: #d7e6de;
+
+  --refuse: #8b3a2b;
+  --refuse-soft: #eedad3;
+
+  --font-display: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-body: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", Consolas, monospace;
+
+  --radius: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14170f;
+    --surface: #1b1f16;
+    --surface-raised: #21261a;
+    --ink: #e8ebe0;
+    --ink-soft: #adb49f;
+    --ink-faint: #798071;
+    --line: #383f2c;
+    --line-strong: #4c5439;
+
+    --accent: #de9c50;
+    --accent-ink: #efc085;
+    --accent-soft: #4a3620;
+
+    --verified: #6fc2a9;
+    --verified-soft: #21332b;
+
+    --refuse: #d98269;
+    --refuse-soft: #3a241e;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input {
+  font-family: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
