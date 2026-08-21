@@ -1,44 +1,19 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Head from "next/head";
+import type { AgentResponse, Citation, Turn } from "../src/types";
 
-interface Citation {
-  sourceId: string;
-  title: string;
-  url: string;
-  snippet: string;
-}
-
-interface QueryResult {
-  answer: string;
-  citations: Citation[];
-  permissionsChecked: true;
-}
-
-interface MockUser {
-  id: string;
-  label: string;
-  access: string;
-}
-
-const USERS: MockUser[] = [
-  { id: "user-1", label: "User 1", access: "Viewer — remote work policy & expense policy" },
-  { id: "user-2", label: "User 2", access: "Editor/Owner — remote work policy & on-call runbook" },
-];
+// Single fixed identity — no user picker. The whole point of this product is
+// permission-scoped results, but comparing users is a separate concern from
+// the conversation UI; swap this for real auth later without touching the
+// rest of this component.
+const USER_ID = "user-1";
 
 const EXAMPLE_QUERIES = [
   "How many days can I work remotely?",
   "What's the on-call escalation path?",
   "What's the expense approval threshold?",
 ];
-
-function safeJsonParse(raw: string): { error?: string } & Partial<QueryResult> {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
-}
 
 type AnswerPart = { type: "text"; value: string } | { type: "cite"; n: number };
 
@@ -73,35 +48,53 @@ function buildCitationMap(answerText: string, citations: Citation[]): Map<number
   return map;
 }
 
+type RawResponse = { error: string } | AgentResponse;
+
+function safeJsonParse(raw: string): RawResponse | null {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function responseToTurn(res: AgentResponse): Turn {
+  if (res.type === "answer") {
+    return { role: "assistant", type: "answer", text: res.answer, citations: res.citations };
+  }
+  if (res.type === "clarify") {
+    return { role: "assistant", type: "clarify", text: res.question };
+  }
+  return { role: "assistant", type: "refusal", text: res.answer };
+}
+
 export default function Home() {
   const [query, setQuery] = useState("");
-  const [userId, setUserId] = useState(USERS[0].id);
+  const [turns, setTurns] = useState<Turn[]>([]);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<QueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [highlighted, setHighlighted] = useState<number | null>(null);
-  const sourceRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const sourceRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const activeUser = USERS.find((u) => u.id === userId) ?? USERS[0];
-
-  async function runQuery(q: string, uid: string) {
-    if (!q.trim()) return;
+  async function performRequest(text: string, historyForRequest: Turn[]) {
     setLoading(true);
     setError(null);
-    setResult(null);
     try {
       const res = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q, userId: uid }),
+        body: JSON.stringify({ query: text, userId: USER_ID, history: historyForRequest }),
       });
       const raw = await res.text();
       const body = raw ? safeJsonParse(raw) : null;
       if (!res.ok) {
-        throw new Error(body?.error ?? `Request failed (${res.status})`);
+        const message = body && "error" in body ? body.error : `Request failed (${res.status})`;
+        throw new Error(message);
       }
-      if (!body) throw new Error("Received an empty response from the server.");
-      setResult(body as QueryResult);
+      if (!body || !("type" in body)) {
+        throw new Error("Received an unexpected response from the server.");
+      }
+      setTurns((t) => [...t, responseToTurn(body)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -111,24 +104,118 @@ export default function Home() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    runQuery(query, userId);
+    const text = query.trim();
+    if (!text || loading) return;
+    const historyForRequest = turns;
+    setTurns((t) => [...t, { role: "user", text }]);
+    setQuery("");
+    performRequest(text, historyForRequest);
   }
 
-  function switchUser(uid: string) {
-    setUserId(uid);
-    if (result || error) runQuery(query, uid);
+  function handleExampleClick(q: string) {
+    if (loading) return;
+    const historyForRequest = turns;
+    setTurns((t) => [...t, { role: "user", text: q }]);
+    performRequest(q, historyForRequest);
   }
 
-  function jumpToSource(n: number) {
-    sourceRefs.current[n]?.scrollIntoView({ behavior: "smooth", block: "center" });
-    setHighlighted(n);
-    window.setTimeout(() => setHighlighted((h) => (h === n ? null : h)), 1400);
+  function handleRetry() {
+    const last = turns[turns.length - 1];
+    if (!last || last.role !== "user") return;
+    performRequest(last.text, turns.slice(0, -1));
   }
 
-  const isRefusal = result !== null && result.citations.length === 0;
-  const citeMap = result ? buildCitationMap(result.answer, result.citations) : new Map<number, Citation>();
-  const citeEntries = Array.from(citeMap.entries());
-  const answerParts = result ? splitAnswer(result.answer) : [];
+  function resetConversation() {
+    setTurns([]);
+    setError(null);
+    setQuery("");
+  }
+
+  function jumpToSource(turnIndex: number, n: number) {
+    const key = `${turnIndex}-${n}`;
+    sourceRefs.current[key]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlighted(key);
+    window.setTimeout(() => setHighlighted((h) => (h === key ? null : h)), 1400);
+  }
+
+  function renderAnswerBody(turn: Turn, turnIndex: number) {
+    const citations = turn.citations ?? [];
+    const citeMap = buildCitationMap(turn.text, citations);
+    const citeEntries = Array.from(citeMap.entries());
+    const sourceIdToMarker = new Map(citeEntries.map(([n, c]) => [c.sourceId, n]));
+    const parts = splitAnswer(turn.text);
+
+    return (
+      <>
+        <span className="trust-badge">✓ permissions checked</span>
+        <p className="answer-text">
+          {parts.map((part, i) =>
+            part.type === "text" ? (
+              <span key={i}>{part.value}</span>
+            ) : citeMap.has(part.n) ? (
+              <button
+                key={i}
+                type="button"
+                className="cite-marker"
+                onClick={() => jumpToSource(turnIndex, part.n)}
+                aria-label={`Jump to source ${part.n}`}
+              >
+                {part.n}
+              </button>
+            ) : (
+              <span key={i} className="cite-marker orphan">
+                {part.n}
+              </span>
+            )
+          )}
+        </p>
+
+        {citeEntries.length > 0 && (
+          <div className="sources">
+            <span className="sources-label">Sources ({citeEntries.length})</span>
+            <div className="source-list">
+              {citeEntries.map(([n, c]) => {
+                const targetMarker = c.relation ? sourceIdToMarker.get(c.relation.targetId) : undefined;
+                const relationLabel = c.relation?.type === "supersedes" ? "Supersedes" : "Superseded by";
+                const key = `${turnIndex}-${n}`;
+                return (
+                  <div
+                    key={c.sourceId}
+                    ref={(el) => {
+                      sourceRefs.current[key] = el;
+                    }}
+                    className={highlighted === key ? "source-card flash" : "source-card"}
+                  >
+                    <div className="source-head">
+                      <span className="source-num">{n}</span>
+                      <a href={c.url} target="_blank" rel="noreferrer">
+                        {c.title}
+                      </a>
+                      {c.relation &&
+                        (targetMarker ? (
+                          <button
+                            type="button"
+                            className="relation-badge linkable"
+                            onClick={() => jumpToSource(turnIndex, targetMarker)}
+                          >
+                            {relationLabel} [{targetMarker}]
+                          </button>
+                        ) : (
+                          <span className="relation-badge">
+                            {relationLabel} &ldquo;{c.relation.targetTitle}&rdquo;
+                          </span>
+                        ))}
+                    </div>
+                    <p className="source-snippet">{c.snippet}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -144,134 +231,95 @@ export default function Home() {
             </span>
             <span className="brand-name">glean</span>
           </div>
-          <div className="user-switch" role="group" aria-label="Query as">
-            {USERS.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                className={u.id === userId ? "user-pill active" : "user-pill"}
-                aria-pressed={u.id === userId}
-                onClick={() => switchUser(u.id)}
-              >
-                {u.label}
-              </button>
-            ))}
-          </div>
+          {turns.length > 0 && (
+            <button type="button" className="reset-btn" onClick={resetConversation}>
+              New conversation
+            </button>
+          )}
         </header>
 
-        <p className="user-access">{activeUser.access}</p>
+        <div className="thread" aria-live="polite">
+          {turns.length === 0 && !loading && (
+            <div className="examples">
+              <span className="examples-label">Try asking</span>
+              <div className="examples-list">
+                {EXAMPLE_QUERIES.map((q) => (
+                  <button key={q} type="button" onClick={() => handleExampleClick(q)}>
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-        <form className="search-form" onSubmit={handleSubmit}>
+          {turns.map((turn, i) =>
+            turn.role === "user" ? (
+              <div className="turn turn-user" key={i}>
+                <span className="turn-label">You asked</span>
+                <p className="turn-question">{turn.text}</p>
+              </div>
+            ) : (
+              <div className="turn turn-assistant" key={i}>
+                {turn.type === "answer" && renderAnswerBody(turn, i)}
+                {turn.type === "clarify" && (
+                  <div className="clarify" role="status">
+                    <span className="clarify-badge">Needs clarification</span>
+                    <p>{turn.text}</p>
+                  </div>
+                )}
+                {turn.type === "refusal" && (
+                  <div className="refusal" role="status">
+                    <span className="refusal-badge">No permitted source</span>
+                    <p>{turn.text}</p>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+
+          {loading && (
+            <div className="skeleton" aria-live="polite" aria-busy="true">
+              <span className="sr-only">Searching…</span>
+              <div className="skeleton-line w90" />
+              <div className="skeleton-line w70" />
+              <div className="skeleton-line w80" />
+            </div>
+          )}
+
+          {error && (
+            <div className="error-banner" role="alert">
+              <div>
+                <strong>Couldn&rsquo;t complete that search.</strong> {error}
+              </div>
+              <button type="button" className="retry-btn" onClick={handleRetry}>
+                Retry
+              </button>
+            </div>
+          )}
+        </div>
+
+        <form className="composer" onSubmit={handleSubmit}>
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask about a policy, runbook, or process…"
+            placeholder={turns.length === 0 ? "Ask about a policy, runbook, or process…" : "Ask a follow-up…"}
             aria-label="Search query"
           />
           <button type="submit" disabled={loading || !query.trim()}>
             {loading ? "Searching…" : "Search"}
           </button>
         </form>
-
-        {!result && !loading && !error && (
-          <div className="examples">
-            <span className="examples-label">Try asking</span>
-            <div className="examples-list">
-              {EXAMPLE_QUERIES.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => {
-                    setQuery(q);
-                    runQuery(q, userId);
-                  }}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {loading && (
-          <div className="skeleton" aria-live="polite" aria-busy="true">
-            <span className="sr-only">Searching…</span>
-            <div className="skeleton-line w90" />
-            <div className="skeleton-line w70" />
-            <div className="skeleton-line w80" />
-          </div>
-        )}
-
-        {error && (
-          <div className="error-banner" role="alert">
-            <strong>Couldn&rsquo;t complete that search.</strong> {error}
-          </div>
-        )}
-
-        {result && isRefusal && (
-          <div className="refusal" role="status">
-            <span className="refusal-badge">No permitted source</span>
-            <p>{result.answer}</p>
-          </div>
-        )}
-
-        {result && !isRefusal && (
-          <div className="answer-block" aria-live="polite">
-            <span className="trust-badge">✓ permissions checked</span>
-            <p className="answer-text">
-              {answerParts.map((part, i) =>
-                part.type === "text" ? (
-                  <span key={i}>{part.value}</span>
-                ) : citeMap.has(part.n) ? (
-                  <button
-                    key={i}
-                    type="button"
-                    className="cite-marker"
-                    onClick={() => jumpToSource(part.n)}
-                    aria-label={`Jump to source ${part.n}`}
-                  >
-                    {part.n}
-                  </button>
-                ) : (
-                  <span key={i} className="cite-marker orphan">
-                    {part.n}
-                  </span>
-                )
-              )}
-            </p>
-
-            <div className="sources">
-              <span className="sources-label">Sources ({citeEntries.length})</span>
-              <div className="source-list">
-                {citeEntries.map(([n, c]) => (
-                  <div
-                    key={c.sourceId}
-                    ref={(el) => {
-                      sourceRefs.current[n] = el;
-                    }}
-                    className={highlighted === n ? "source-card flash" : "source-card"}
-                  >
-                    <div className="source-head">
-                      <span className="source-num">{n}</span>
-                      <a href={c.url} target="_blank" rel="noreferrer">
-                        {c.title}
-                      </a>
-                    </div>
-                    <p className="source-snippet">{c.snippet}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
       </main>
 
-      <style jsx>{`
+      <style jsx global>{`
         main {
           max-width: 720px;
           margin: 0 auto;
-          padding: 56px 24px 120px;
+          padding: 56px 24px 24px;
+          min-height: 100vh;
+          display: flex;
+          flex-direction: column;
         }
 
         header {
@@ -300,92 +348,62 @@ export default function Home() {
           letter-spacing: -0.01em;
         }
 
-        .user-switch {
-          display: inline-flex;
-          gap: 4px;
-          background: var(--surface);
-          border: 1px solid var(--line);
-          border-radius: 999px;
-          padding: 3px;
-        }
-
-        .user-pill {
+        .reset-btn {
           appearance: none;
-          border: none;
           background: transparent;
+          border: 1px solid var(--line-strong);
+          border-radius: 999px;
           color: var(--ink-soft);
-          font-size: 0.82rem;
+          font-size: 0.78rem;
           font-weight: 500;
           padding: 6px 14px;
-          border-radius: 999px;
           cursor: pointer;
-          transition: background 0.15s ease, color 0.15s ease;
+          transition: border-color 0.15s ease, color 0.15s ease;
         }
 
-        .user-pill:hover {
-          color: var(--ink);
-        }
-
-        .user-pill.active {
-          background: var(--ink);
-          color: var(--bg);
-        }
-
-        .user-access {
-          margin: 10px 2px 0;
-          font-family: var(--font-mono);
-          font-size: 0.78rem;
-          color: var(--ink-faint);
-        }
-
-        .search-form {
-          display: flex;
-          gap: 10px;
-          margin-top: 32px;
-        }
-
-        .search-form input {
-          flex: 1;
-          background: var(--surface-raised);
-          border: 1.5px solid var(--line-strong);
-          border-radius: var(--radius);
-          padding: 14px 16px;
-          font-size: 1rem;
-          color: var(--ink);
-        }
-
-        .search-form input:focus {
+        .reset-btn:hover {
           border-color: var(--accent);
+          color: var(--ink);
         }
 
-        .search-form input::placeholder {
+        .thread {
+          flex: 1;
+          margin-top: 24px;
+        }
+
+        .turn {
+          padding: 22px 0;
+          border-bottom: 1px solid var(--line);
+        }
+
+        .turn:last-child {
+          border-bottom: none;
+        }
+
+        .turn-user {
+          padding-bottom: 10px;
+        }
+
+        .turn-label {
+          display: block;
+          font-family: var(--font-mono);
+          font-size: 0.7rem;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
           color: var(--ink-faint);
+          margin-bottom: 6px;
         }
 
-        .search-form button {
-          appearance: none;
-          border: none;
-          border-radius: var(--radius);
-          background: var(--ink);
-          color: var(--bg);
-          font-weight: 600;
-          font-size: 0.95rem;
-          padding: 0 22px;
-          cursor: pointer;
-          transition: opacity 0.15s ease;
-        }
-
-        .search-form button:disabled {
-          opacity: 0.45;
-          cursor: default;
-        }
-
-        .search-form button:not(:disabled):hover {
-          opacity: 0.85;
+        .turn-question {
+          margin: 0;
+          font-family: var(--font-display);
+          font-size: 1.15rem;
+          font-weight: 500;
+          color: var(--ink);
         }
 
         .examples {
-          margin-top: 28px;
+          padding: 8px 0 28px;
         }
 
         .examples-label {
@@ -422,7 +440,7 @@ export default function Home() {
         }
 
         .skeleton {
-          margin-top: 32px;
+          padding: 22px 0;
           display: flex;
           flex-direction: column;
           gap: 12px;
@@ -456,28 +474,56 @@ export default function Home() {
         }
 
         .error-banner {
-          margin-top: 32px;
+          margin: 22px 0;
           background: var(--refuse-soft);
           border: 1px solid var(--refuse);
           color: var(--refuse);
           border-radius: var(--radius);
           padding: 14px 16px;
           font-size: 0.9rem;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
         }
 
         .error-banner strong {
           color: var(--refuse);
         }
 
-        .refusal {
-          margin-top: 32px;
+        .retry-btn {
+          appearance: none;
+          border: 1px solid var(--refuse);
+          background: transparent;
+          color: var(--refuse);
+          border-radius: 6px;
+          padding: 6px 12px;
+          font-size: 0.82rem;
+          font-weight: 600;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+
+        .retry-btn:hover {
+          background: var(--refuse);
+          color: var(--surface-raised);
+        }
+
+        .refusal,
+        .clarify {
           background: var(--refuse-soft);
           border: 1px solid var(--refuse);
           border-radius: var(--radius);
-          padding: 20px;
+          padding: 18px 20px;
         }
 
-        .refusal-badge {
+        .clarify {
+          background: var(--accent-soft);
+          border-color: var(--accent);
+        }
+
+        .refusal-badge,
+        .clarify-badge {
           display: inline-block;
           font-family: var(--font-mono);
           font-size: 0.7rem;
@@ -490,14 +536,16 @@ export default function Home() {
           margin-bottom: 10px;
         }
 
-        .refusal p {
+        .clarify-badge {
+          color: var(--accent-ink);
+          border-color: var(--accent);
+        }
+
+        .refusal p,
+        .clarify p {
           margin: 0;
           color: var(--ink);
           line-height: 1.6;
-        }
-
-        .answer-block {
-          margin-top: 36px;
         }
 
         .trust-badge {
@@ -512,8 +560,8 @@ export default function Home() {
         }
 
         .answer-text {
-          margin: 16px 0 0;
-          font-size: 1.08rem;
+          margin: 14px 0 0;
+          font-size: 1.05rem;
           line-height: 1.7;
           color: var(--ink);
         }
@@ -549,9 +597,9 @@ export default function Home() {
         }
 
         .sources {
-          margin-top: 32px;
+          margin-top: 24px;
           border-top: 1px solid var(--line);
-          padding-top: 20px;
+          padding-top: 18px;
         }
 
         .sources-label {
@@ -587,6 +635,7 @@ export default function Home() {
           display: flex;
           align-items: center;
           gap: 8px;
+          flex-wrap: wrap;
         }
 
         .source-num {
@@ -614,11 +663,84 @@ export default function Home() {
           text-decoration: underline;
         }
 
+        .relation-badge {
+          appearance: none;
+          border: 1px solid var(--verified);
+          background: var(--verified-soft);
+          color: var(--verified);
+          font-family: var(--font-mono);
+          font-size: 0.65rem;
+          letter-spacing: 0.03em;
+          border-radius: 4px;
+          padding: 2px 7px;
+          margin-left: auto;
+        }
+
+        button.relation-badge.linkable {
+          cursor: pointer;
+        }
+
+        button.relation-badge.linkable:hover {
+          background: var(--verified);
+          color: var(--surface-raised);
+        }
+
         .source-snippet {
           margin: 8px 0 0;
           font-size: 0.85rem;
           color: var(--ink-soft);
           line-height: 1.55;
+        }
+
+        .composer {
+          display: flex;
+          gap: 10px;
+          position: sticky;
+          bottom: 0;
+          background: var(--bg);
+          padding: 16px 0 24px;
+          border-top: 1px solid var(--line);
+          margin-top: 8px;
+        }
+
+        .composer input {
+          flex: 1;
+          background: var(--surface-raised);
+          border: 1.5px solid var(--line-strong);
+          border-radius: var(--radius);
+          padding: 14px 16px;
+          font-size: 1rem;
+          color: var(--ink);
+        }
+
+        .composer input:focus {
+          border-color: var(--accent);
+        }
+
+        .composer input::placeholder {
+          color: var(--ink-faint);
+        }
+
+        .composer button {
+          appearance: none;
+          border: none;
+          border-radius: var(--radius);
+          background: var(--ink);
+          color: var(--bg);
+          font-weight: 600;
+          font-size: 0.95rem;
+          padding: 0 22px;
+          cursor: pointer;
+          transition: opacity 0.15s ease;
+        }
+
+        .composer button:disabled {
+          opacity: 0.45;
+          cursor: default;
+        }
+
+        .composer button:not(:disabled):hover {
+          opacity: 0.85;
         }
 
         .sr-only {

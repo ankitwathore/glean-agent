@@ -46,12 +46,29 @@ Returns a ranked array of chunks:
   snippet: string;
   content: string;
   permissionLevel: "owner" | "editor" | "viewer" | "none";
+  score?: number;   // this call's relevance score; absent for getById() results
+  relation?: { type: "supersedes" | "superseded_by"; targetId: string; targetTitle: string };
 }[]
 ```
 
 Only chunks with `permissionLevel !== "none"` for the requesting user are
 ever included — `"none"` is used internally to represent a filtered-out
 candidate during testing/debugging and must never appear in returned output.
+
+`relation` is only ever attached when BOTH related chunks independently
+appear in this same returned result set — a title is never surfaced via a
+relation merely because it's related to something permitted, only because
+it *itself* already passed the permission check for this call.
+
+## Re-verifying a chunk cited earlier in a conversation
+
+`getById(ids, userId)` looks up specific documents by id and applies the
+exact same permission filter as a fresh search. It exists so the answerer
+can draw on a source cited earlier in a multi-turn conversation without the
+orchestrator ever trusting the client's own conversation history: permission
+is re-checked against the *current* `userId` on every call, so a tampered
+history for an id the user isn't permitted to see simply returns nothing —
+never a leak.
 
 ## Ranking
 

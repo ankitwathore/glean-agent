@@ -18,6 +18,7 @@ string:
   title: string;
   url: string;
   snippet: string;    // the exact excerpt supporting the claim
+  relation?: { type: "supersedes" | "superseded_by"; targetId: string; targetTitle: string };
 }
 ```
 
@@ -48,6 +49,28 @@ When two or more citations support contradictory claims, or one chunk is a
 near-duplicate/stale version of another, the answer must say so explicitly
 (e.g. "Two sources disagree on this: ... [1] says X, ... [2] says Y") rather
 than silently preferring one. See `RULES.md` rule 4.
+
+Where the retriever has already attached a structured `relation` (see
+`skills/retrieve-from-drive`), the prompt surfaces it as an explicit
+annotation on that source, and the model is instructed to state the
+relationship rather than rely on noticing it in the source's raw prose.
+Any cited chunk's `relation` is copied onto its `Citation` unchanged, so a
+UI can render the same relationship without re-deriving it.
+
+## A non-answer is not an answer: clarify vs. refuse
+
+Not every response that lacks citations is a refusal. When retrieval
+surfaces two or more candidate documents that are genuinely close in
+relevance — the query doesn't clearly pick one over the other — the
+orchestrator (`src/index.ts` / `src/conversation.ts`) returns a `clarify`
+response instead of guessing or citing something the query didn't actually
+disambiguate: `{ type: "clarify", question, permissionsChecked: true }`. It
+has no `citations` field at all, so it can't be mistaken for or degrade into
+an answer with fabricated or empty citations, and it never calls the
+answerer role — no LLM call is needed to decide a set of scores is too close
+together. This is distinct from a `refusal` (`RULES.md` rule 5, zero
+permitted evidence) — a `clarify` means there *is* evidence, just not enough
+signal yet to pick between candidates.
 
 ## Where this is enforced
 

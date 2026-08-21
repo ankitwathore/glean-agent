@@ -6,6 +6,8 @@
 // what a real Drive API-backed implementation would return, so swapping
 // this out later requires no change to the interface below.
 
+import type { Relation } from "./types";
+
 export type PermissionLevel = "owner" | "editor" | "viewer" | "none";
 
 export interface DriveChunk {
@@ -15,6 +17,10 @@ export interface DriveChunk {
   snippet: string;
   content: string;
   permissionLevel: PermissionLevel;
+  /** Relevance score for this call's query. Absent for chunks fetched via getById(). */
+  score?: number;
+  /** Structural conflict/supersession link to another chunk in this same result set. */
+  relation?: Relation;
 }
 
 export interface RetrieveOptions {
@@ -29,6 +35,8 @@ interface MockDocument {
   /** userId -> permission level for this document */
   acl: Record<string, Exclude<PermissionLevel, "none">>;
   updatedAt: string;
+  /** id of another MockDocument this one supersedes, if any */
+  supersedes?: string;
 }
 
 const MOCK_DRIVE: MockDocument[] = [
@@ -42,6 +50,7 @@ const MOCK_DRIVE: MockDocument[] = [
       "by end of week. This policy supersedes the Q1 remote work guidance.",
     acl: { "user-1": "viewer", "user-2": "editor" },
     updatedAt: "2026-07-01",
+    supersedes: "doc-2",
   },
   {
     id: "doc-2",
@@ -77,9 +86,22 @@ const MOCK_DRIVE: MockDocument[] = [
   },
 ];
 
+const DOCS_BY_ID = new Map(MOCK_DRIVE.map((doc) => [doc.id, doc]));
+
+// Filtered out of scoring so a stopword shared by every document (e.g.
+// "the") can't inflate a term-match count into a false tie between
+// otherwise unrelated documents.
+const STOPWORDS = new Set([
+  "a", "an", "the", "is", "are", "do", "does", "of", "to", "for", "in", "on", "at",
+  "how", "what", "whats", "what's", "many", "can", "i", "my",
+]);
+
 function scoreRelevance(query: string, doc: MockDocument): number {
-  const q = query.toLowerCase();
-  const terms = q.split(/\s+/).filter(Boolean);
+  const terms = query
+    .toLowerCase()
+    .replace(/[^a-z0-9\s'-]/g, "")
+    .split(/\s+/)
+    .filter((term) => term && !STOPWORDS.has(term));
   const haystack = (doc.title + " " + doc.content).toLowerCase();
   return terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0);
 }
@@ -90,6 +112,48 @@ function snippetFor(query: string, doc: MockDocument): string {
   const hitIndex = terms.map((t) => lower.indexOf(t)).find((i) => i >= 0);
   const start = Math.max(0, (hitIndex ?? 0) - 40);
   return doc.content.slice(start, start + 160).trim() + "...";
+}
+
+function genericSnippet(doc: MockDocument): string {
+  return doc.content.slice(0, 160).trim() + "...";
+}
+
+interface Candidate {
+  doc: MockDocument;
+  permissionLevel: PermissionLevel;
+  score?: number;
+}
+
+/**
+ * Builds DriveChunks for a set of already permission-checked candidates,
+ * then cross-links supersession relationships between them. A relation is
+ * only attached when BOTH ends independently appear in this same returned
+ * set — the conservative rule that guarantees no metadata leak, since a
+ * title is only ever surfaced via a relation badge if that title's own
+ * chunk already passed its own permission check for this call.
+ */
+function buildChunks(candidates: Candidate[], query?: string): DriveChunk[] {
+  const chunks: DriveChunk[] = candidates.map(({ doc, permissionLevel, score }) => ({
+    id: doc.id,
+    title: doc.title,
+    url: doc.url,
+    snippet: query ? snippetFor(query, doc) : genericSnippet(doc),
+    content: doc.content,
+    permissionLevel,
+    score,
+  }));
+
+  const byId = new Map(chunks.map((c) => [c.id, c]));
+  for (const chunk of chunks) {
+    const supersedesId = DOCS_BY_ID.get(chunk.id)?.supersedes;
+    const target = supersedesId ? byId.get(supersedesId) : undefined;
+    if (supersedesId && target) {
+      chunk.relation = { type: "supersedes", targetId: target.id, targetTitle: target.title };
+      target.relation = { type: "superseded_by", targetId: chunk.id, targetTitle: chunk.title };
+    }
+  }
+
+  return chunks;
 }
 
 /**
@@ -117,15 +181,26 @@ export function retrieve(
       score: scoreRelevance(query, doc),
     }))
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
     .slice(0, maxResults);
 
-  return scored.map(({ doc, permissionLevel }) => ({
-    id: doc.id,
-    title: doc.title,
-    url: doc.url,
-    snippet: snippetFor(query, doc),
-    content: doc.content,
-    permissionLevel,
-  }));
+  return buildChunks(scored, query);
+}
+
+/**
+ * Looks up specific documents by id, applying the exact same ACL filter as
+ * retrieve(). Used to re-verify chunks cited earlier in a conversation
+ * before letting the answerer draw on them again this turn: permission is
+ * re-checked against the CURRENT userId on every call, so a client that
+ * tampers with its own conversation history just gets nothing back for an
+ * id it isn't permitted to see — never a leak.
+ */
+export function getById(ids: string[], userId: string): DriveChunk[] {
+  const candidates: Candidate[] = ids
+    .map((id) => DOCS_BY_ID.get(id))
+    .filter((doc): doc is MockDocument => doc !== undefined)
+    .map((doc) => ({ doc, permissionLevel: (doc.acl[userId] ?? "none") as PermissionLevel }))
+    .filter(({ permissionLevel }) => permissionLevel !== "none");
+
+  return buildChunks(candidates);
 }

@@ -13,6 +13,7 @@
     "jsx": "preserve",
     "incremental": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "allowJs": true
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "pages/**/*.ts", "pages/**/*.tsx", "next-env.d.ts"],
