@@ -3,19 +3,17 @@
 // citation formatting, and never fetches new sources itself (RULES.md).
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { DriveChunk } from "./retriever";
+import type { SearchChunk } from "./retriever";
+import type { Citation, Turn } from "./types";
 
-export interface Citation {
-  sourceId: string;
-  title: string;
-  url: string;
-  snippet: string;
+export interface AnswerOptions {
+  /** Prior conversation turns, for context only — never a source of new citable facts. */
+  history?: Turn[];
 }
 
-export interface AnswerResult {
-  answer: string;
-  citations: Citation[];
-}
+export type AnswerOutcome =
+  | { type: "answer"; answer: string; citations: Citation[] }
+  | { type: "refusal"; answer: string };
 
 const NO_SOURCE_MESSAGE =
   "I don't have a permitted source for that. No accessible document matched this query.";
@@ -28,22 +26,45 @@ function getClient(): Anthropic {
   return _client;
 }
 
-function buildPrompt(query: string, chunks: DriveChunk[]): string {
+function buildHistoryTranscript(history: Turn[]): string {
+  if (history.length === 0) return "";
+  const lines = history.map((turn) => `${turn.role === "user" ? "User" : "Assistant"}: ${turn.text}`);
+  return (
+    `Prior conversation, for context only — it does not change which sources ` +
+    `you may cite:\n${lines.join("\n")}\n\n`
+  );
+}
+
+function buildPrompt(query: string, chunks: SearchChunk[], history: Turn[]): string {
+  const idToIndex = new Map(chunks.map((c, i) => [c.id, i + 1]));
+
   const sources = chunks
-    .map(
-      (c, i) =>
-        `[${i + 1}] id=${c.id} title="${c.title}" url=${c.url}\n${c.content}`
-    )
+    .map((c, i) => {
+      const n = i + 1;
+      let block = `[${n}] id=${c.id} connector=${c.connector} title="${c.title}" url=${c.url}\n${c.content}`;
+      if (c.relation) {
+        const targetN = idToIndex.get(c.relation.targetId);
+        if (targetN) {
+          const verb = c.relation.type === "supersedes" ? "superseding" : "superseded by";
+          block += `\nNote: this document is marked as ${verb} [${targetN}] "${c.relation.targetTitle}".`;
+        }
+      }
+      return block;
+    })
     .join("\n\n");
 
   return `You are the answerer role in a permission-aware enterprise search agent.
 You may ONLY use the sources below. Do not use outside knowledge.
 
-Rules:
+${buildHistoryTranscript(history)}Rules:
 - Every factual claim must cite a source by its bracketed number, e.g. [1].
 - If sources conflict or duplicate each other, say so explicitly.
+- Where a source is explicitly annotated as superseding or superseded by
+  another listed source, you must state that relationship in your answer
+  rather than presenting both as independently valid.
 - Do not invent sources, titles, or facts not present in the sources.
-- Be concise and direct.
+- Be concise and direct. If this is a follow-up question, answer it as a
+  continuation of the conversation rather than repeating earlier context.
 
 Query: ${query}
 
@@ -73,17 +94,23 @@ function extractCitedIndices(answerText: string, chunkCount: number): number[] {
  * Generates a grounded answer from `chunks` (as produced by retriever.ts).
  * Enforces: no chunks -> refuse (RULES.md rule 5); answer with claims but
  * no citations -> treated as malformed and rejected (RULES.md rule 7).
+ * `options.history` is context for coherent follow-ups only — the citable
+ * universe is always exactly `chunks`, never anything mentioned in history.
  */
-export async function answer(query: string, chunks: DriveChunk[]): Promise<AnswerResult> {
+export async function answer(
+  query: string,
+  chunks: SearchChunk[],
+  options: AnswerOptions = {}
+): Promise<AnswerOutcome> {
   if (chunks.length === 0) {
-    return { answer: NO_SOURCE_MESSAGE, citations: [] };
+    return { type: "refusal", answer: NO_SOURCE_MESSAGE };
   }
 
   const client = getClient();
   const response = await client.messages.create({
     model: "claude-sonnet-4-5",
     max_tokens: 1024,
-    messages: [{ role: "user", content: buildPrompt(query, chunks) }],
+    messages: [{ role: "user", content: buildPrompt(query, chunks, options.history ?? []) }],
   });
 
   const answerText = response.content
@@ -98,20 +125,21 @@ export async function answer(query: string, chunks: DriveChunk[]): Promise<Answe
     const chunk = chunks[n - 1];
     return {
       sourceId: chunk.id,
+      connector: chunk.connector,
       title: chunk.title,
       url: chunk.url,
       snippet: chunk.snippet,
+      relation: chunk.relation,
     };
   });
 
   if (citations.length === 0) {
     // Malformed per RULES.md rule 7: an answer with claims must have citations.
     return {
-      answer:
-        "I couldn't produce a properly cited answer from the permitted sources for this query.",
-      citations: [],
+      type: "refusal",
+      answer: "I couldn't produce a properly cited answer from the permitted sources for this query.",
     };
   }
 
-  return { answer: answerText, citations };
+  return { type: "answer", answer: answerText, citations };
 }

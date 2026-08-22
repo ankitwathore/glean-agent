@@ -1,0 +1,109 @@
+name: slack-search
+version: 0.1.0
+description: >
+  Searches Slack messages and threads matching a query, scoped to the
+  requesting user's channel memberships. Used exclusively by the retriever
+  role via the retrieve-from-drive skill (the skill's permission-gate
+  pattern is connector-agnostic — see its "Multi-connector note").
+
+# Current implementation note (this submission):
+# src/retriever.ts implements this contract against a MOCK data source with
+# the same input/output shape described below, since no Slack OAuth
+# credentials are configured. Wiring a real Slack client (conversations.history
+# + search.messages under the hood) requires no change to this schema or to
+# any consumer of the retriever.
+
+input:
+  type: object
+  required: [query, userId]
+  properties:
+    query:
+      type: string
+      description: Natural-language or keyword search query.
+    userId:
+      type: string
+      description: >
+        Identity of the requesting user, used to resolve channel membership
+        and filter results to messages they are permitted to see.
+    filters:
+      type: object
+      description: Optional narrowing filters.
+      properties:
+        channelId:
+          type: string
+        after:
+          type: string
+          format: date-time
+    maxResults:
+      type: integer
+      default: 10
+      minimum: 1
+      maximum: 50
+
+output:
+  type: array
+  description: >
+    Messages matching the query in channels the requesting user is a member
+    of. Messages in channels the user cannot see are never included in this
+    array, not returned-and-marked-restricted.
+  items:
+    type: object
+    required: [id, connector, title, url, snippet, content, permissionLevel]
+    properties:
+      id:
+        type: string
+        description: Slack message ID (or mock chunk ID in this submission).
+      connector:
+        type: string
+        const: slack
+        description: Always "slack" for results from this tool. See src/connectors.ts.
+      title:
+        type: string
+        description: The channel name the message was posted in, e.g. "#eng-oncall".
+      url:
+        type: string
+        format: uri
+        description: Permalink to the message.
+      snippet:
+        type: string
+        description: Short excerpt matching the query.
+      content:
+        type: string
+        description: Full message text used for grounding.
+      permissionLevel:
+        type: string
+        enum: [owner, editor, viewer, none]
+        description: >
+          Modeled the same way as Drive's ACL levels for a uniform retriever
+          interface, even though Slack's real permission model is
+          channel-membership-based rather than owner/editor/viewer. "none"
+          is used only internally to represent a filtered-out candidate and
+          must never appear in results returned to the retriever's caller.
+      score:
+        type: number
+        description: >
+          Relevance score for this call's query. Absent on results returned
+          by an id-based lookup (re-verifying a chunk cited earlier in a
+          conversation) rather than a fresh search.
+      relation:
+        type: object
+        description: >
+          Structural conflict/supersession link to another chunk, attached
+          only when both related chunks independently appear in this same
+          result set.
+        properties:
+          type:
+            type: string
+            enum: [supersedes, superseded_by]
+          targetId:
+            type: string
+          targetTitle:
+            type: string
+
+errors:
+  - code: AUTH_REQUIRED
+    description: No valid Slack credentials for this user (real API only).
+  - code: RATE_LIMITED
+    description: Slack API rate limit exceeded; retry with backoff.
+  - code: INVALID_QUERY
+    description: Query string failed validation.

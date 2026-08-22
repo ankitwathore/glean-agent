@@ -50,11 +50,15 @@ output:
     this array, not returned-and-marked-restricted.
   items:
     type: object
-    required: [id, title, url, snippet, content, permissionLevel]
+    required: [id, connector, title, url, snippet, content, permissionLevel]
     properties:
       id:
         type: string
         description: Drive file ID (or mock chunk ID in this submission).
+      connector:
+        type: string
+        const: google_drive
+        description: Always "google_drive" for results from this tool. See src/connectors.ts.
       title:
         type: string
       url:
@@ -73,6 +77,26 @@ output:
           The requesting user's access level to this document. "none" is
           used only internally to represent a filtered-out candidate and
           must never appear in results returned to the retriever's caller.
+      score:
+        type: number
+        description: >
+          Relevance score for this call's query. Absent on results returned
+          by an id-based lookup (re-verifying a chunk cited earlier in a
+          conversation) rather than a fresh search.
+      relation:
+        type: object
+        description: >
+          Structural conflict/supersession link to another chunk, attached
+          only when both related chunks independently appear in this same
+          result set.
+        properties:
+          type:
+            type: string
+            enum: [supersedes, superseded_by]
+          targetId:
+            type: string
+          targetTitle:
+            type: string
 
 errors:
   - code: AUTH_REQUIRED

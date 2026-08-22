@@ -61,3 +61,15 @@ The only interface between the two roles is the retriever's output list of
 chunks (`{ id, title, url, snippet, content, permissionLevel }`). The
 answerer treats this list as the entire universe of available evidence for
 that query — nothing more, nothing less.
+
+## Where conversation mechanics live
+
+Multi-turn conversation introduces logic that belongs to neither role:
+reformulating a follow-up into a searchable query, and deciding whether this
+turn's retrieval is too ambiguous to answer outright. Both live in
+`src/conversation.ts` / `src/index.ts` — the orchestrator, not either GAP
+role — so the conflict matrix above still holds unchanged: the retriever
+still only ever searches, permission-checks, and ranks/filters (now also
+cross-linking structural relation metadata between chunks it already
+computed); the answerer still only ever generates prose from chunks it's
+handed. Neither role is aware conversations exist.
