@@ -10,6 +10,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { retrieve, getById } from "./retriever";
 import { answer } from "./answerer";
 import { reformulateQuery, detectAmbiguity, dedupeById } from "./conversation";
+import { isConnectorId, type ConnectorId } from "./connectors";
 import type { AgentResponse, Turn } from "./types";
 
 interface RequestBody {
@@ -17,6 +18,8 @@ interface RequestBody {
   userId?: string;
   /** Prior turns in this conversation, resent by the client on every request. */
   history?: Turn[];
+  /** Connector ids currently enabled by the client. Defaults to every implemented connector. */
+  connectors?: string[];
 }
 
 export default async function handler(
@@ -28,7 +31,7 @@ export default async function handler(
     return res.status(405).json({ error: "Method not allowed. Use POST." });
   }
 
-  const { query, userId, history } = (req.body ?? {}) as RequestBody;
+  const { query, userId, history, connectors } = (req.body ?? {}) as RequestBody;
 
   if (!query || typeof query !== "string") {
     return res.status(400).json({ error: "Missing required field: query" });
@@ -38,9 +41,15 @@ export default async function handler(
   }
 
   const turns: Turn[] = Array.isArray(history) ? history : [];
+  // Unrecognized ids are silently dropped rather than rejected, same spirit
+  // as getById() dropping an unknown/unpermitted id: an invalid connector
+  // name just contributes nothing, it never widens what's searchable.
+  const enabledConnectors: ConnectorId[] | undefined = Array.isArray(connectors)
+    ? connectors.filter(isConnectorId)
+    : undefined;
 
   const searchQuery = reformulateQuery(turns, query);
-  const fresh = retrieve(searchQuery, userId);
+  const fresh = retrieve(searchQuery, userId, { enabledConnectors });
 
   const ambiguous = detectAmbiguity(fresh);
   if (ambiguous) {
@@ -61,7 +70,7 @@ export default async function handler(
       turns.flatMap((t) => (t.citations ? t.citations.map((c) => c.sourceId) : []))
     ),
   ];
-  const carried = getById(priorCitedIds, userId);
+  const carried = getById(priorCitedIds, userId, enabledConnectors);
   const chunks = dedupeById([...fresh, ...carried]);
 
   const result = await answer(query, chunks, { history: turns });

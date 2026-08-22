@@ -76,3 +76,54 @@ describe("retrieve() — existing permission-filter behavior (regression guard)"
     assert.ok(chunks.some((c) => c.id === "doc-3"));
   });
 });
+
+describe("connector filtering", () => {
+  // user-2 has permitted, on-call-relevant content in both connectors:
+  // doc-3 (Drive) and slack-2 (Slack) — a deliberate cross-connector
+  // conflict fixture (Drive says 15 min, Slack says 10).
+  test("defaults to every implemented connector when none is specified", () => {
+    const ids = retrieve("on-call escalation", "user-2")
+      .map((c) => c.id)
+      .sort();
+    assert.deepEqual(ids, ["doc-3", "slack-2"]);
+  });
+
+  test("a disabled connector's documents are excluded from retrieve()", () => {
+    const chunks = retrieve("on-call escalation", "user-2", { enabledConnectors: ["google_drive"] });
+    assert.deepEqual(
+      chunks.map((c) => c.id),
+      ["doc-3"]
+    );
+  });
+
+  test("enabling only the other connector excludes Drive results", () => {
+    const chunks = retrieve("on-call escalation", "user-2", { enabledConnectors: ["slack"] });
+    assert.deepEqual(
+      chunks.map((c) => c.id),
+      ["slack-2"]
+    );
+  });
+
+  test("an empty enabledConnectors list returns nothing, even with full permissions", () => {
+    const chunks = retrieve("on-call escalation", "user-2", { enabledConnectors: [] });
+    assert.deepEqual(chunks, []);
+  });
+
+  test("getById() re-checks connector state, not just permission", () => {
+    // Both ids are permitted for user-2; only the connector filter should
+    // exclude slack-2 here — this is the guard that stops a client from
+    // reaching disabled-connector content by replaying it in `history`.
+    const chunks = getById(["doc-3", "slack-2"], "user-2", ["google_drive"]);
+    assert.deepEqual(
+      chunks.map((c) => c.id),
+      ["doc-3"]
+    );
+  });
+
+  test("getById() defaults to every implemented connector when enabledConnectors is omitted", () => {
+    const ids = getById(["doc-3", "slack-2"], "user-2")
+      .map((c) => c.id)
+      .sort();
+    assert.deepEqual(ids, ["doc-3", "slack-2"]);
+  });
+});

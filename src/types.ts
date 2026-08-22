@@ -2,6 +2,8 @@
 // Single source of truth so the citation/turn/response shapes can't drift
 // between the two sides of the wire.
 
+import type { ConnectorId } from "./connectors";
+
 export interface Relation {
   type: "supersedes" | "superseded_by";
   targetId: string;
@@ -10,6 +12,7 @@ export interface Relation {
 
 export interface Citation {
   sourceId: string;
+  connector: ConnectorId;
   title: string;
   url: string;
   snippet: string;

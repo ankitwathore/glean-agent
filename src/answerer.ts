@@ -3,7 +3,7 @@
 // citation formatting, and never fetches new sources itself (RULES.md).
 
 import Anthropic from "@anthropic-ai/sdk";
-import type { DriveChunk } from "./retriever";
+import type { SearchChunk } from "./retriever";
 import type { Citation, Turn } from "./types";
 
 export interface AnswerOptions {
@@ -35,13 +35,13 @@ function buildHistoryTranscript(history: Turn[]): string {
   );
 }
 
-function buildPrompt(query: string, chunks: DriveChunk[], history: Turn[]): string {
+function buildPrompt(query: string, chunks: SearchChunk[], history: Turn[]): string {
   const idToIndex = new Map(chunks.map((c, i) => [c.id, i + 1]));
 
   const sources = chunks
     .map((c, i) => {
       const n = i + 1;
-      let block = `[${n}] id=${c.id} title="${c.title}" url=${c.url}\n${c.content}`;
+      let block = `[${n}] id=${c.id} connector=${c.connector} title="${c.title}" url=${c.url}\n${c.content}`;
       if (c.relation) {
         const targetN = idToIndex.get(c.relation.targetId);
         if (targetN) {
@@ -99,7 +99,7 @@ function extractCitedIndices(answerText: string, chunkCount: number): number[] {
  */
 export async function answer(
   query: string,
-  chunks: DriveChunk[],
+  chunks: SearchChunk[],
   options: AnswerOptions = {}
 ): Promise<AnswerOutcome> {
   if (chunks.length === 0) {
@@ -125,6 +125,7 @@ export async function answer(
     const chunk = chunks[n - 1];
     return {
       sourceId: chunk.id,
+      connector: chunk.connector,
       title: chunk.title,
       url: chunk.url,
       snippet: chunk.snippet,

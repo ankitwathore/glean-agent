@@ -1,12 +1,13 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { reformulateQuery, detectAmbiguity, dedupeById } from "./conversation.ts";
-import type { DriveChunk } from "./retriever.ts";
+import type { SearchChunk } from "./retriever.ts";
 import type { Turn } from "./types.ts";
 
-function chunk(id: string, score?: number): DriveChunk {
+function chunk(id: string, score?: number): SearchChunk {
   return {
     id,
+    connector: "google_drive",
     title: id,
     url: `https://example.com/${id}`,
     snippet: "",
@@ -77,8 +78,8 @@ describe("detectAmbiguity", () => {
   });
 
   test("a tie between two already-related (supersedes) chunks is NOT ambiguity", () => {
-    const a: DriveChunk = { ...chunk("doc-1", 3), relation: { type: "supersedes", targetId: "doc-2", targetTitle: "doc-2" } };
-    const b: DriveChunk = { ...chunk("doc-2", 3), relation: { type: "superseded_by", targetId: "doc-1", targetTitle: "doc-1" } };
+    const a: SearchChunk = { ...chunk("doc-1", 3), relation: { type: "supersedes", targetId: "doc-2", targetTitle: "doc-2" } };
+    const b: SearchChunk = { ...chunk("doc-2", 3), relation: { type: "superseded_by", targetId: "doc-1", targetTitle: "doc-1" } };
     assert.equal(detectAmbiguity([a, b]), null);
   });
 

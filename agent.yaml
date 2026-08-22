@@ -28,7 +28,10 @@ model:
 skills:
   - id: retrieve-from-drive
     path: ./skills/retrieve-from-drive/SKILL.md
-    description: Permission-aware retrieval of documents from Google Drive.
+    description: >
+      Permission-aware retrieval, applied uniformly across every connected
+      source (Google Drive, Slack, and — once enabled — the connectors
+      listed in src/connectors.ts).
   - id: format-citations
     path: ./skills/format-citations/SKILL.md
     description: Formats and validates citations attached to generated answers.
@@ -37,6 +40,9 @@ tools:
   - id: google-drive-search
     schema: ./tools/google-drive-search.yaml
     description: Searches Google Drive for documents matching a query, scoped to caller permissions.
+  - id: slack-search
+    schema: ./tools/slack-search.yaml
+    description: Searches Slack messages and threads matching a query, scoped to caller channel membership.
 
 knowledge:
   - ./knowledge/enterprise-search.md
@@ -45,7 +51,7 @@ duties:
   roles:
     - id: retriever
       responsibilities:
-        - Search connected sources (Google Drive) for documents relevant to the query.
+        - Search connected sources (Google Drive, Slack) for documents relevant to the query.
         - Verify and attach permission metadata to every retrieved chunk.
         - Rank and filter chunks before handing off to the answerer.
       mustNot:

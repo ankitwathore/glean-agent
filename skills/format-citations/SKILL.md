@@ -15,6 +15,7 @@ string:
 ```ts
 {
   sourceId: string;   // must match a chunk id the retriever returned
+  connector: string;  // which connected source this chunk came from
   title: string;
   url: string;
   snippet: string;    // the exact excerpt supporting the claim

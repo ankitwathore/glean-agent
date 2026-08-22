@@ -50,11 +50,15 @@ output:
     this array, not returned-and-marked-restricted.
   items:
     type: object
-    required: [id, title, url, snippet, content, permissionLevel]
+    required: [id, connector, title, url, snippet, content, permissionLevel]
     properties:
       id:
         type: string
         description: Drive file ID (or mock chunk ID in this submission).
+      connector:
+        type: string
+        const: google_drive
+        description: Always "google_drive" for results from this tool. See src/connectors.ts.
       title:
         type: string
       url:

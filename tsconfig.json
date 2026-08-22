@@ -16,6 +16,6 @@
     "allowImportingTsExtensions": true,
     "allowJs": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "pages/**/*.ts", "pages/**/*.tsx", "next-env.d.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "pages/**/*.ts", "pages/**/*.tsx", "components/**/*.tsx", "next-env.d.ts"],
   "exclude": ["node_modules"]
 }

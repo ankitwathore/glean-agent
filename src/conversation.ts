@@ -2,7 +2,7 @@
 // Deliberately separate from the Next.js route handler so these functions —
 // the ones actually worth unit-testing — have no framework imports at all.
 
-import type { DriveChunk } from "./retriever";
+import type { SearchChunk } from "./retriever";
 import type { Turn } from "./types";
 
 const MIN_SCORE = 1;
@@ -33,7 +33,7 @@ export function reformulateQuery(history: Turn[], query: string): string {
  * relation, so it's excluded here rather than short-circuited into a
  * clarifying question the relation already answers.
  */
-export function detectAmbiguity(fresh: DriveChunk[]): DriveChunk[] | null {
+export function detectAmbiguity(fresh: SearchChunk[]): SearchChunk[] | null {
   if (fresh.length < 2) return null;
   const [top] = fresh;
   if (top.score == null || top.score < MIN_SCORE) return null;
@@ -50,9 +50,9 @@ export function detectAmbiguity(fresh: DriveChunk[]): DriveChunk[] | null {
   return allRelated ? null : tied;
 }
 
-export function dedupeById(chunks: DriveChunk[]): DriveChunk[] {
+export function dedupeById(chunks: SearchChunk[]): SearchChunk[] {
   const seen = new Set<string>();
-  const out: DriveChunk[] = [];
+  const out: SearchChunk[] = [];
   for (const chunk of chunks) {
     if (seen.has(chunk.id)) continue;
     seen.add(chunk.id);
